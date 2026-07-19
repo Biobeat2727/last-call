@@ -1,5 +1,7 @@
 import { Link } from 'react-router-dom';
 import { NeonSign } from './components/NeonSign';
+import { isSupabaseConfigured } from './lib/supabase';
+import { isAblyConfigured } from './lib/ably';
 
 const DOORS = [
   { to: '/play', label: 'PLAY', sub: 'I have a phone and no shame', glow: '#FF3D8A' },
@@ -18,6 +20,18 @@ export default function App() {
           Bar games · live host · bring a phone
         </p>
       </div>
+      {(!isSupabaseConfigured || !isAblyConfigured) && (
+        <div className="max-w-xl rounded-xl border-2 border-amber bg-panel px-5 py-4 text-center font-cond">
+          <p className="text-amber font-semibold uppercase tracking-wide text-sm mb-1">Setup needed</p>
+          <p className="text-dim">
+            Missing {!isSupabaseConfigured && 'VITE_SUPABASE_URL / VITE_SUPABASE_ANON_KEY'}
+            {!isSupabaseConfigured && !isAblyConfigured && ' and '}
+            {!isAblyConfigured && 'VITE_ABLY_KEY'} in your <code className="text-chalk">.env</code>. See{' '}
+            <code className="text-chalk">.env.example</code> and{' '}
+            <code className="text-chalk">supabase/schema.sql</code>.
+          </p>
+        </div>
+      )}
       <div className="flex flex-col sm:flex-row gap-5 w-full max-w-3xl">
         {DOORS.map((d) => (
           <Link

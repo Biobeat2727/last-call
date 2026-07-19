@@ -1,6 +1,6 @@
-import { loadContent, shuffle } from './util.js';
-
-const QUESTIONS = loadContent('chopping.json');
+import QUESTIONS from '../../../content/chopping.json';
+import { shuffle, mapToArray, arrayToMap } from '../util';
+import type { EnginePlayer, GameEngine, RoomLike } from '../types';
 
 const ROUNDS = 5;
 const QUESTION_MS = 20_000;
@@ -9,16 +9,32 @@ const SOLO_TARGET = 45; // taps a lone blocker must hit to survive
 const CORRECT_POINTS = 500;
 const CHOP_PENALTY = 1000;
 
+interface ChopQuestion {
+  question: string;
+  choices: string[];
+  correct: number;
+}
+
+type Phase = 'question' | 'results' | 'minigame' | 'judgment' | 'scores';
+
 // Phases: question -> results -> minigame -> judgment -> (next round | scores)
-export class ChoppingBlock {
-  id = 'chopping-block';
+export class ChoppingBlock implements GameEngine {
+  id = 'chopping-block' as const;
   name = 'The Chopping Block';
 
-  constructor(room) {
+  room: RoomLike;
+  questions: ChopQuestion[] = [];
+  qIndex = 0;
+  phase: Phase = 'question';
+  answers = new Map<string, number>();
+  block: string[] = [];
+  taps = new Map<string, number>();
+  chopped: string[] = [];
+
+  constructor(room: RoomLike, snapshot?: unknown) {
     this.room = room;
-    this.questions = shuffle(QUESTIONS).slice(0, ROUNDS);
-    this.qIndex = 0;
-    this.phase = 'question';
+    if (snapshot) this.restore(snapshot);
+    else this.questions = shuffle(QUESTIONS as ChopQuestion[]).slice(0, ROUNDS);
   }
 
   get q() {
@@ -30,9 +46,9 @@ export class ChoppingBlock {
   }
 
   setupRound() {
-    this.answers = new Map(); // playerId -> choice index
-    this.block = []; // playerIds sent to the block
-    this.taps = new Map(); // playerId -> tap count
+    this.answers = new Map();
+    this.block = [];
+    this.taps = new Map();
     this.chopped = [];
     this.startQuestion();
   }
@@ -91,7 +107,7 @@ export class ChoppingBlock {
   judgment() {
     this.room.clearTimer();
     const ranked = [...this.block].sort((a, b) => (this.taps.get(a) || 0) - (this.taps.get(b) || 0));
-    let losers;
+    let losers: string[];
     if (ranked.length === 1) {
       losers = (this.taps.get(ranked[0]) || 0) < SOLO_TARGET ? ranked : [];
     } else {
@@ -108,7 +124,7 @@ export class ChoppingBlock {
     this.phase = 'judgment';
   }
 
-  playerAction(player, action) {
+  playerAction(player: EnginePlayer, action: Record<string, unknown>) {
     if (action.type === 'answer' && this.phase === 'question') {
       if (this.answers.has(player.id)) return; // first answer locks
       const choice = Number(action.choice);
@@ -118,12 +134,12 @@ export class ChoppingBlock {
       if (active.length > 0 && active.every((p) => this.answers.has(p.id))) this.showResults();
       this.room.sync();
     } else if (action.type === 'tap' && this.phase === 'minigame' && this.taps.has(player.id)) {
-      this.taps.set(player.id, this.taps.get(player.id) + 1);
+      this.taps.set(player.id, this.taps.get(player.id)! + 1);
       this.room.syncSoon();
     }
   }
 
-  chip(id) {
+  chip(id: string) {
     const p = this.room.players.get(id);
     return p ? { id: p.id, name: p.name, avatar: p.avatar } : { id, name: '?', avatar: '❓' };
   }
@@ -159,7 +175,7 @@ export class ChoppingBlock {
     return base;
   }
 
-  privateData(player) {
+  privateData(player: EnginePlayer) {
     if (this.phase === 'question')
       return { choice: this.answers.has(player.id) ? this.answers.get(player.id) : null };
     if (this.phase === 'results') return { onBlock: this.block.includes(player.id) };
@@ -168,5 +184,28 @@ export class ChoppingBlock {
     if (this.phase === 'judgment')
       return { chopped: this.chopped.includes(player.id), onBlock: this.block.includes(player.id) };
     return {};
+  }
+
+  snapshot() {
+    return {
+      questions: this.questions,
+      qIndex: this.qIndex,
+      phase: this.phase,
+      answers: mapToArray(this.answers),
+      block: this.block,
+      taps: mapToArray(this.taps),
+      chopped: this.chopped,
+    };
+  }
+
+  restore(data: unknown) {
+    const d = data as ReturnType<ChoppingBlock['snapshot']>;
+    this.questions = d.questions;
+    this.qIndex = d.qIndex;
+    this.phase = d.phase;
+    this.answers = arrayToMap(d.answers);
+    this.block = d.block;
+    this.taps = arrayToMap(d.taps);
+    this.chopped = d.chopped;
   }
 }

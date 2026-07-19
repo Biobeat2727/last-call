@@ -1,9 +1,9 @@
 import { useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { socket } from '../../lib/socket';
+import { publishPlayerAction } from '../../lib/ably';
 import type { PrivateState, RoomPub } from '../../lib/types';
 
-export function FinalPad({ pub, priv }: { pub: RoomPub; priv: PrivateState }) {
+export function FinalPad({ pub, priv, roomId }: { pub: RoomPub; priv: PrivateState; roomId: string }) {
   const g = pub.game!;
   const d = g.data;
   const [showTargets, setShowTargets] = useState(false);
@@ -19,7 +19,7 @@ export function FinalPad({ pub, priv }: { pub: RoomPub; priv: PrivateState }) {
         <div className="grid grid-cols-2 gap-4 h-48">
           <button
             disabled={locked}
-            onClick={() => socket.emit('player:action', { type: 'answer', value: true })}
+            onClick={() => publishPlayerAction(roomId, priv.playerId, { type: 'answer', value: true })}
             className={`rounded-2xl font-display font-black text-4xl border-4 transition active:scale-95 ${
               priv.answered === true
                 ? 'border-ice bg-ice/30 text-ice shadow-[0_0_25px_rgba(57,214,255,0.5)]'
@@ -32,7 +32,7 @@ export function FinalPad({ pub, priv }: { pub: RoomPub; priv: PrivateState }) {
           </button>
           <button
             disabled={locked}
-            onClick={() => socket.emit('player:action', { type: 'answer', value: false })}
+            onClick={() => publishPlayerAction(roomId, priv.playerId, { type: 'answer', value: false })}
             className={`rounded-2xl font-display font-black text-4xl border-4 transition active:scale-95 ${
               priv.answered === false
                 ? 'border-volt bg-volt/30 text-volt shadow-[0_0_25px_rgba(255,43,209,0.5)]'
@@ -68,7 +68,7 @@ export function FinalPad({ pub, priv }: { pub: RoomPub; priv: PrivateState }) {
                       animate={{ x: 0, opacity: 1 }}
                       transition={{ delay: i * 0.06 }}
                       onClick={() => {
-                        socket.emit('player:action', { type: 'sabotage', targetId: t.id });
+                        publishPlayerAction(roomId, priv.playerId, { type: 'sabotage', targetId: t.id });
                         setShowTargets(false);
                       }}
                       className="rounded-xl border-2 border-volt/50 bg-panel px-4 py-3 font-cond font-semibold

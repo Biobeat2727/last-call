@@ -1,9 +1,11 @@
 import { useEffect, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { socket } from '../lib/socket';
-import { useRoom } from '../lib/useRoom';
+import { ablyClient, roomChannelName } from '../lib/ably';
+import { findRoomByCode } from '../lib/gameEngine/room';
+import { useRoom, usePlayerPrivate } from '../lib/useRoom';
 import { NeonSign } from '../components/NeonSign';
 import { TimerBar } from '../components/TimerBar';
+import { ConnectionBanner } from '../components/ConnectionBanner';
 import { LiarsPad } from '../components/play/LiarsPad';
 import { ChopPad } from '../components/play/ChopPad';
 import { FinalPad } from '../components/play/FinalPad';
@@ -11,46 +13,86 @@ import { GAME_META } from '../lib/types';
 
 const STORE_KEY = 'lastcall:player';
 
+interface Stored {
+  code: string;
+  roomId: string;
+  playerId: string;
+  name: string;
+}
+
 export default function Play() {
-  const { pub, priv, toast } = useRoom();
-  const [joined, setJoined] = useState(false);
+  const [roomId, setRoomId] = useState<string | null>(null);
+  const [playerId, setPlayerId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [joining, setJoining] = useState(false);
   const [code, setCode] = useState('');
   const [name, setName] = useState('');
 
-  const join = (code: string, name: string, playerId?: string) => {
-    socket.emit('player:join', { code, name, playerId }, (res: any) => {
-      if (res?.ok) {
-        sessionStorage.setItem(STORE_KEY, JSON.stringify({ code: res.code, playerId: res.playerId, name: res.name }));
-        setJoined(true);
-        setError(null);
-      } else {
+  const pub = useRoom(roomId);
+  const { priv, toast } = usePlayerPrivate(roomId, playerId);
+
+  const join = async (codeInput: string, nameInput: string, existingPlayerId?: string) => {
+    setError(null);
+    setJoining(true);
+    try {
+      const row = await findRoomByCode(codeInput);
+      if (!row) {
         sessionStorage.removeItem(STORE_KEY);
-        setError(res?.error ?? 'Could not join.');
+        setError('No room with that code. Check the TV.');
+        return;
       }
-    });
+      const cleanName = nameInput.trim().slice(0, 14);
+      if (!cleanName) {
+        setError('Pick a name first.');
+        return;
+      }
+      const pid = existingPlayerId ?? crypto.randomUUID().slice(0, 8);
+      await ablyClient.channels.get(roomChannelName(row.id)).presence.enter({ role: 'player', playerId: pid, name: cleanName });
+      const stored: Stored = { code: row.code, roomId: row.id, playerId: pid, name: cleanName };
+      sessionStorage.setItem(STORE_KEY, JSON.stringify(stored));
+      setRoomId(row.id);
+      setPlayerId(pid);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not join.');
+    } finally {
+      setJoining(false);
+    }
   };
 
   // Auto-rejoin (page refresh, dropped wifi)
   useEffect(() => {
-    const rejoin = () => {
+    const stored = sessionStorage.getItem(STORE_KEY);
+    if (!stored) return;
+    try {
+      const { code, name, playerId } = JSON.parse(stored) as Stored;
+      void join(code, name, playerId);
+    } catch {}
+  }, []);
+
+  // Re-announce presence after an Ably reconnect so the host sees us as connected again.
+  useEffect(() => {
+    if (!roomId || !playerId) return;
+    const onConnected = () => {
       const stored = sessionStorage.getItem(STORE_KEY);
       if (!stored) return;
       try {
-        const { code, playerId, name } = JSON.parse(stored);
-        join(code, name, playerId);
+        const { name } = JSON.parse(stored) as Stored;
+        ablyClient.channels
+          .get(roomChannelName(roomId))
+          .presence.enter({ role: 'player', playerId, name })
+          .catch(() => {});
       } catch {}
     };
-    if (socket.connected) rejoin();
-    socket.on('connect', rejoin);
+    ablyClient.connection.on('connected', onConnected);
     return () => {
-      socket.off('connect', rejoin);
+      ablyClient.connection.off('connected', onConnected);
     };
-  }, []);
+  }, [roomId, playerId]);
 
-  if (!joined || !pub || !priv) {
+  if (!roomId || !playerId || !pub || !priv) {
     return (
       <div className="min-h-full flex flex-col items-center justify-center gap-8 p-6">
+        <ConnectionBanner />
         <NeonSign color="#FF3D8A" className="text-4xl">
           LAST CALL
         </NeonSign>
@@ -58,7 +100,7 @@ export default function Play() {
           className="w-full max-w-xs flex flex-col gap-4"
           onSubmit={(e) => {
             e.preventDefault();
-            join(code, name);
+            void join(code, name);
           }}
         >
           <input
@@ -81,9 +123,9 @@ export default function Play() {
           <button
             className="font-display font-bold text-2xl py-4 rounded-xl bg-pink text-ink active:scale-95 transition
               disabled:opacity-40"
-            disabled={code.length !== 4 || !name.trim()}
+            disabled={code.length !== 4 || !name.trim() || joining}
           >
-            Walk in
+            {joining ? 'Walking in…' : 'Walk in'}
           </button>
           {error && <p className="text-meat font-cond text-lg text-center">{error}</p>}
         </form>
@@ -96,6 +138,7 @@ export default function Play() {
 
   return (
     <div className="min-h-full flex flex-col">
+      <ConnectionBanner />
       <TimerBar pub={pub} accent={accent} />
       {/* Sticky identity bar */}
       <header className="flex items-center gap-3 px-4 py-3 border-b border-line bg-panel/70">
@@ -129,11 +172,11 @@ export default function Play() {
             ) : pub.game!.phase === 'scores' ? (
               <ScoresPad rank={pub.players.findIndex((p) => p.id === priv.playerId) + 1} />
             ) : pub.game!.id === 'liars-club' ? (
-              <LiarsPad pub={pub} priv={priv} />
+              <LiarsPad pub={pub} priv={priv} roomId={roomId} />
             ) : pub.game!.id === 'chopping-block' ? (
-              <ChopPad pub={pub} priv={priv} />
+              <ChopPad pub={pub} priv={priv} roomId={roomId} />
             ) : (
-              <FinalPad pub={pub} priv={priv} />
+              <FinalPad pub={pub} priv={priv} roomId={roomId} />
             )}
           </motion.div>
         </AnimatePresence>

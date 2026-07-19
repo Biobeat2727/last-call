@@ -1,48 +1,67 @@
 import { useEffect, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { socket } from '../lib/socket';
+import { ablyClient, roomChannelName } from '../lib/ably';
+import { findRoomByCode } from '../lib/gameEngine/room';
 import { useRoom } from '../lib/useRoom';
 import { NeonSign } from '../components/NeonSign';
 import { TimerBar } from '../components/TimerBar';
+import { ConnectionBanner } from '../components/ConnectionBanner';
 import { Leaderboard } from '../components/Leaderboard';
 import { LiarsScreen } from '../components/screen/LiarsScreen';
 import { ChopScreen } from '../components/screen/ChopScreen';
 import { FinalScreen } from '../components/screen/FinalScreen';
 import { GAME_META } from '../lib/types';
 
-export default function Screen() {
-  const { pub } = useRoom();
-  const [joined, setJoined] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [codeInput, setCodeInput] = useState('');
+const STORE_KEY = 'lastcall:screen';
 
-  const join = (code: string) => {
-    socket.emit('screen:join', { code }, (res: any) => {
-      if (res?.ok) {
-        sessionStorage.setItem('lastcall:screen', res.code);
-        setJoined(true);
-        setError(null);
-      } else {
-        sessionStorage.removeItem('lastcall:screen');
-        setJoined(false);
-        setError(res?.error ?? 'Could not join.');
+export default function Screen() {
+  const [roomId, setRoomId] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [joining, setJoining] = useState(false);
+  const [codeInput, setCodeInput] = useState('');
+  const pub = useRoom(roomId);
+
+  const join = async (code: string) => {
+    setJoining(true);
+    setError(null);
+    try {
+      const row = await findRoomByCode(code);
+      if (!row) {
+        sessionStorage.removeItem(STORE_KEY);
+        setError('No room with that code.');
+        return;
       }
-    });
+      await ablyClient.channels.get(roomChannelName(row.id)).presence.enter({ role: 'screen' });
+      sessionStorage.setItem(STORE_KEY, row.code);
+      setRoomId(row.id);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not join.');
+    } finally {
+      setJoining(false);
+    }
   };
 
   useEffect(() => {
-    const stored = new URLSearchParams(location.search).get('code') || sessionStorage.getItem('lastcall:screen');
-    const rejoin = () => stored && join(stored);
-    if (socket.connected) rejoin();
-    socket.on('connect', rejoin);
-    return () => {
-      socket.off('connect', rejoin);
-    };
+    const stored = new URLSearchParams(location.search).get('code') || sessionStorage.getItem(STORE_KEY);
+    if (stored) void join(stored);
   }, []);
 
-  if (!joined || !pub) {
+  // Re-announce presence after an Ably reconnect so the host immediately resyncs us.
+  useEffect(() => {
+    if (!roomId) return;
+    const onConnected = () => {
+      ablyClient.channels.get(roomChannelName(roomId)).presence.enter({ role: 'screen' }).catch(() => {});
+    };
+    ablyClient.connection.on('connected', onConnected);
+    return () => {
+      ablyClient.connection.off('connected', onConnected);
+    };
+  }, [roomId]);
+
+  if (!roomId || !pub) {
     return (
       <div className="min-h-full flex flex-col items-center justify-center gap-10 p-8">
+        <ConnectionBanner />
         <NeonSign color="#FFB021" className="text-6xl">
           LAST CALL
         </NeonSign>
@@ -50,7 +69,7 @@ export default function Screen() {
           className="flex flex-col items-center gap-4"
           onSubmit={(e) => {
             e.preventDefault();
-            join(codeInput);
+            void join(codeInput);
           }}
         >
           <label className="text-dim font-cond text-2xl tracking-widest uppercase">
@@ -64,8 +83,11 @@ export default function Screen() {
               tracking-[0.4em] w-72 py-4 outline-none focus:border-amber uppercase"
             placeholder="CODE"
           />
-          <button className="font-display font-bold text-2xl px-10 py-3 rounded-xl bg-amber text-ink hover:brightness-110">
-            Put it on the TV
+          <button
+            disabled={joining}
+            className="font-display font-bold text-2xl px-10 py-3 rounded-xl bg-amber text-ink hover:brightness-110 disabled:opacity-40"
+          >
+            {joining ? 'Connecting…' : 'Put it on the TV'}
           </button>
           {error && <p className="text-meat font-cond text-xl">{error}</p>}
         </form>
@@ -77,6 +99,7 @@ export default function Screen() {
 
   return (
     <div className="min-h-full relative overflow-hidden">
+      <ConnectionBanner />
       <TimerBar pub={pub} accent={accent} />
       <AnimatePresence mode="wait">
         {pub.phase === 'lobby' ? (
@@ -113,7 +136,7 @@ export default function Screen() {
   );
 }
 
-function LobbyScreen({ pub }: { pub: NonNullable<ReturnType<typeof useRoom>['pub']> }) {
+function LobbyScreen({ pub }: { pub: NonNullable<ReturnType<typeof useRoom>> }) {
   const joinUrl = `${location.host}/play`;
   return (
     <div className="min-h-screen flex flex-col items-center justify-center gap-10 p-10">
@@ -163,7 +186,7 @@ function LobbyScreen({ pub }: { pub: NonNullable<ReturnType<typeof useRoom>['pub
   );
 }
 
-function ScoresScreen({ pub }: { pub: NonNullable<ReturnType<typeof useRoom>['pub']> }) {
+function ScoresScreen({ pub }: { pub: NonNullable<ReturnType<typeof useRoom>> }) {
   const meta = GAME_META[pub.game!.id];
   return (
     <div className="min-h-screen flex flex-col items-center justify-center gap-8 p-10">

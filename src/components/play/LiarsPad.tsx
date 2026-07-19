@@ -1,9 +1,9 @@
 import { useState } from 'react';
 import { motion } from 'framer-motion';
-import { socket } from '../../lib/socket';
+import { publishPlayerAction } from '../../lib/ably';
 import type { PrivateState, RoomPub } from '../../lib/types';
 
-export function LiarsPad({ pub, priv }: { pub: RoomPub; priv: PrivateState }) {
+export function LiarsPad({ pub, priv, roomId }: { pub: RoomPub; priv: PrivateState; roomId: string }) {
   const g = pub.game!;
   const d = g.data;
   const [draft, setDraft] = useState('');
@@ -26,7 +26,7 @@ export function LiarsPad({ pub, priv }: { pub: RoomPub; priv: PrivateState }) {
           className="flex flex-col gap-3"
           onSubmit={(e) => {
             e.preventDefault();
-            if (draft.trim()) socket.emit('player:action', { type: 'lie', text: draft });
+            if (draft.trim()) publishPlayerAction(roomId, priv.playerId, { type: 'lie', text: draft });
           }}
         >
           <input
@@ -65,7 +65,7 @@ export function LiarsPad({ pub, priv }: { pub: RoomPub; priv: PrivateState }) {
             <button
               key={i}
               disabled={isMine}
-              onClick={() => socket.emit('player:action', { type: 'vote', index: i })}
+              onClick={() => publishPlayerAction(roomId, priv.playerId, { type: 'vote', index: i })}
               className={`rounded-xl border-2 px-4 py-4 font-speakeasy text-xl text-left transition active:scale-[0.98] ${
                 isPicked
                   ? 'border-brass bg-brass/25 shadow-[0_0_18px_rgba(217,164,65,0.45)]'

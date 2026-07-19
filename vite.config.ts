@@ -5,11 +5,5 @@ export default defineConfig({
   plugins: [react()],
   server: {
     host: true, // reachable from phones on the bar's network
-    proxy: {
-      '/socket.io': {
-        target: 'http://localhost:3001',
-        ws: true,
-      },
-    },
   },
 });

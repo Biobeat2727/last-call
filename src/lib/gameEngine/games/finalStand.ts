@@ -1,25 +1,44 @@
-import { loadContent, shuffle } from './util.js';
-
-const QUESTIONS = loadContent('finalstand.json');
+import QUESTIONS from '../../../content/finalstand.json';
+import { shuffle, mapToArray, arrayToMap, setToArray, arrayToSet } from '../util';
+import type { EnginePlayer, GameEngine, RoomLike } from '../types';
 
 const ROUNDS = 10;
 const QUESTION_MS = 12_000;
 const REVEAL_MS = 4_000;
 const CORRECT_POINTS = 500;
 
+interface StandQuestion {
+  statement: string;
+  answer: boolean;
+}
+
+type Phase = 'question' | 'reveal' | 'scores';
+
 // Phases: question -> reveal -> (next round | scores). Rapid fire: auto-advances.
-export class FinalStand {
-  id = 'final-stand';
+export class FinalStand implements GameEngine {
+  id = 'final-stand' as const;
   name = 'The Final Stand';
 
-  constructor(room) {
+  room: RoomLike;
+  questions: StandQuestion[] = [];
+  qIndex = 0;
+  phase: Phase = 'question';
+  charges = new Map<string, boolean>(); // playerId -> has unused sabotage
+  answers = new Map<string, boolean>();
+  sabotagedThisQ = new Set<string>();
+  sabotageEvents: { from: string; to: string }[] = [];
+  topIds = new Set<string>();
+  bottomIds = new Set<string>();
+  revealInfo: { correct: string[]; wrong: string[] } = { correct: [], wrong: [] };
+
+  constructor(room: RoomLike, snapshot?: unknown) {
     this.room = room;
-    this.questions = shuffle(QUESTIONS).slice(0, ROUNDS);
-    this.qIndex = 0;
-    this.phase = 'question';
-    this.charges = new Map(); // playerId -> has unused sabotage
-    room.players.forEach((p) => this.charges.set(p.id, true));
-    this.lastDeltas = [];
+    if (snapshot) {
+      this.restore(snapshot);
+    } else {
+      this.questions = shuffle(QUESTIONS as StandQuestion[]).slice(0, ROUNDS);
+      room.players.forEach((p) => this.charges.set(p.id, true));
+    }
   }
 
   get q() {
@@ -38,9 +57,9 @@ export class FinalStand {
 
   startQuestion() {
     this.phase = 'question';
-    this.answers = new Map(); // playerId -> boolean
-    this.sabotagedThisQ = new Set(); // target playerIds
-    this.sabotageEvents = []; // {from, to} names, for the big screen
+    this.answers = new Map();
+    this.sabotagedThisQ = new Set();
+    this.sabotageEvents = [];
     const { top, bottom } = this.halves();
     this.topIds = new Set(top.map((p) => p.id));
     this.bottomIds = new Set(bottom.map((p) => p.id));
@@ -53,8 +72,8 @@ export class FinalStand {
   reveal() {
     this.room.clearTimer();
     this.phase = 'reveal';
-    const correct = [];
-    const wrong = [];
+    const correct: string[] = [];
+    const wrong: string[] = [];
     for (const p of this.room.activePlayers()) {
       if (!this.answers.has(p.id)) {
         wrong.push(p.name);
@@ -94,7 +113,7 @@ export class FinalStand {
     this.room.sync();
   }
 
-  playerAction(player, action) {
+  playerAction(player: EnginePlayer, action: Record<string, unknown>) {
     if (action.type === 'answer' && this.phase === 'question') {
       if (this.answers.has(player.id)) return;
       this.answers.set(player.id, !!action.value);
@@ -103,7 +122,7 @@ export class FinalStand {
       this.room.sync();
     } else if (action.type === 'sabotage' && this.phase === 'question') {
       if (!this.charges.get(player.id) || !this.bottomIds.has(player.id)) return;
-      const target = this.room.players.get(action.targetId);
+      const target = this.room.players.get(action.targetId as string);
       if (!target || !this.topIds.has(target.id) || this.sabotagedThisQ.has(target.id)) {
         return this.room.toast(player, 'Target unavailable — pick someone else.');
       }
@@ -137,7 +156,7 @@ export class FinalStand {
     return base;
   }
 
-  privateData(player) {
+  privateData(player: EnginePlayer) {
     if (this.phase === 'question') {
       const canSabotage = this.charges.get(player.id) && this.bottomIds.has(player.id);
       return {
@@ -160,5 +179,34 @@ export class FinalStand {
       return { answered: mine, wasCorrect: mine !== null && mine === this.q.answer };
     }
     return {};
+  }
+
+  snapshot() {
+    return {
+      questions: this.questions,
+      qIndex: this.qIndex,
+      phase: this.phase,
+      charges: mapToArray(this.charges),
+      answers: mapToArray(this.answers),
+      sabotagedThisQ: setToArray(this.sabotagedThisQ),
+      sabotageEvents: this.sabotageEvents,
+      topIds: setToArray(this.topIds),
+      bottomIds: setToArray(this.bottomIds),
+      revealInfo: this.revealInfo,
+    };
+  }
+
+  restore(data: unknown) {
+    const d = data as ReturnType<FinalStand['snapshot']>;
+    this.questions = d.questions;
+    this.qIndex = d.qIndex;
+    this.phase = d.phase;
+    this.charges = arrayToMap(d.charges);
+    this.answers = arrayToMap(d.answers);
+    this.sabotagedThisQ = arrayToSet(d.sabotagedThisQ);
+    this.sabotageEvents = d.sabotageEvents;
+    this.topIds = arrayToSet(d.topIds);
+    this.bottomIds = arrayToSet(d.bottomIds);
+    this.revealInfo = d.revealInfo;
   }
 }

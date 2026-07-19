@@ -13,7 +13,7 @@ export interface GamePub {
   id: GameId;
   name: string;
   phase: string;
-  // Per-game payload; shape depends on game + phase (see server publicData()).
+  // Per-game payload; shape depends on game + phase (see gameEngine's publicData()).
   data: any;
 }
 
@@ -27,7 +27,7 @@ export interface RoomPub {
   game: GamePub | null;
 }
 
-// Per-player payload; shape depends on game + phase (see server privateData()).
+// Per-player payload; shape depends on game + phase (see gameEngine's privateData()).
 export type PrivateState = { playerId: string } & Record<string, any>;
 
 export const GAME_META: Record<GameId, { title: string; tagline: string; accent: string }> = {

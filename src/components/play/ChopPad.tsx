@@ -1,11 +1,11 @@
 import { useRef, useState } from 'react';
 import { motion } from 'framer-motion';
-import { socket } from '../../lib/socket';
+import { publishPlayerAction } from '../../lib/ably';
 import type { PrivateState, RoomPub } from '../../lib/types';
 
 const LETTERS = ['A', 'B', 'C', 'D'];
 
-export function ChopPad({ pub, priv }: { pub: RoomPub; priv: PrivateState }) {
+export function ChopPad({ pub, priv, roomId }: { pub: RoomPub; priv: PrivateState; roomId: string }) {
   const g = pub.game!;
   const d = g.data;
 
@@ -18,7 +18,7 @@ export function ChopPad({ pub, priv }: { pub: RoomPub; priv: PrivateState }) {
           <button
             key={i}
             disabled={locked}
-            onClick={() => socket.emit('player:action', { type: 'answer', choice: i })}
+            onClick={() => publishPlayerAction(roomId, priv.playerId, { type: 'answer', choice: i })}
             className={`rounded-xl border-2 px-4 py-4 font-cond font-semibold text-xl text-left flex gap-3 transition
               active:scale-[0.98] ${
                 priv.choice === i
@@ -58,7 +58,9 @@ export function ChopPad({ pub, priv }: { pub: RoomPub; priv: PrivateState }) {
   }
 
   if (g.phase === 'minigame') {
-    return priv.onBlock ? <TapFrenzy myTaps={priv.myTaps} /> : (
+    return priv.onBlock ? (
+      <TapFrenzy myTaps={priv.myTaps} roomId={roomId} playerId={priv.playerId} />
+    ) : (
       <Center emoji="🍿" title="Spectate" sub="They tap for their lives. You sip your drink." />
     );
   }
@@ -70,8 +72,8 @@ export function ChopPad({ pub, priv }: { pub: RoomPub; priv: PrivateState }) {
   return <Center emoji="🍺" title="Untouched" sub="Verdict's on the TV." />;
 }
 
-function TapFrenzy({ myTaps }: { myTaps: number }) {
-  // Optimistic local count so the button feels instant despite throttled server sync
+function TapFrenzy({ myTaps, roomId, playerId }: { myTaps: number; roomId: string; playerId: string }) {
+  // Optimistic local count so the button feels instant despite the host's throttled sync
   const [local, setLocal] = useState(myTaps ?? 0);
   const count = Math.max(local, myTaps ?? 0);
   const scale = useRef(1);
@@ -81,7 +83,7 @@ function TapFrenzy({ myTaps }: { myTaps: number }) {
       <motion.button
         onPointerDown={() => {
           setLocal((n) => n + 1);
-          socket.emit('player:action', { type: 'tap' });
+          publishPlayerAction(roomId, playerId, { type: 'tap' });
         }}
         whileTap={{ scale: 0.92 }}
         className="w-64 h-64 rounded-full caution-stripes caution-animated border-8 border-hazard

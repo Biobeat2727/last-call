@@ -1,21 +1,43 @@
-import { loadContent, shuffle, normalize } from './util.js';
-
-const QUESTIONS = loadContent('liars.json');
+import QUESTIONS from '../../../content/liars.json';
+import { shuffle, normalize, mapToArray, arrayToMap } from '../util';
+import type { EnginePlayer, GameEngine, RoomLike } from '../types';
 
 const ROUNDS = 5;
 const WRITING_MS = 45_000;
 const VOTING_MS = 30_000;
 
+interface LiarQuestion {
+  category: string;
+  fact: string;
+  answer: string;
+}
+
+interface Option {
+  text: string;
+  authorIds: string[];
+  isTruth?: boolean;
+}
+
+type Phase = 'prompt' | 'writing' | 'voting' | 'reveal' | 'scores';
+
 // Phases: prompt -> writing -> voting -> reveal -> (next round | scores)
-export class LiarsClub {
-  id = 'liars-club';
+export class LiarsClub implements GameEngine {
+  id = 'liars-club' as const;
   name = "The Liar's Club";
 
-  constructor(room) {
+  room: RoomLike;
+  questions: LiarQuestion[] = [];
+  qIndex = 0;
+  phase: Phase = 'prompt';
+  lies = new Map<string, string>();
+  votes = new Map<string, number>();
+  options: Option[] | null = null;
+  deltas = new Map<string, number>();
+
+  constructor(room: RoomLike, snapshot?: unknown) {
     this.room = room;
-    this.questions = shuffle(QUESTIONS).slice(0, ROUNDS);
-    this.qIndex = 0;
-    this.phase = 'prompt';
+    if (snapshot) this.restore(snapshot);
+    else this.questions = shuffle(QUESTIONS as LiarQuestion[]).slice(0, ROUNDS);
   }
 
   get q() {
@@ -28,8 +50,8 @@ export class LiarsClub {
 
   setupRound() {
     this.phase = 'prompt';
-    this.lies = new Map(); // playerId -> lie text
-    this.votes = new Map(); // playerId -> option index
+    this.lies = new Map();
+    this.votes = new Map();
     this.options = null;
     this.deltas = new Map();
   }
@@ -66,11 +88,11 @@ export class LiarsClub {
   startVoting() {
     this.room.clearTimer();
     // Merge identical lies so duplicates appear once with shared credit
-    const groups = new Map();
+    const groups = new Map<string, Option>();
     for (const [pid, text] of this.lies) {
       const key = normalize(text);
       if (!groups.has(key)) groups.set(key, { text, authorIds: [] });
-      groups.get(key).authorIds.push(pid);
+      groups.get(key)!.authorIds.push(pid);
     }
     this.options = shuffle([...groups.values(), { text: this.q.answer, authorIds: [], isTruth: true }]);
     this.phase = 'voting';
@@ -82,13 +104,13 @@ export class LiarsClub {
 
   reveal() {
     this.room.clearTimer();
-    const bump = (id, n) => {
+    const bump = (id: string, n: number) => {
       this.deltas.set(id, (this.deltas.get(id) || 0) + n);
       const p = this.room.players.get(id);
       if (p) p.score += n;
     };
     for (const [pid, idx] of this.votes) {
-      const opt = this.options[idx];
+      const opt = this.options?.[idx];
       if (!opt) continue;
       if (opt.isTruth) bump(pid, 1000);
       else opt.authorIds.forEach((author) => bump(author, 500));
@@ -96,17 +118,17 @@ export class LiarsClub {
     this.phase = 'reveal';
   }
 
-  allIn(map) {
+  allIn(map: Map<string, unknown>) {
     const active = this.room.activePlayers();
     return active.length > 0 && active.every((p) => map.has(p.id));
   }
 
-  playerAction(player, action) {
+  playerAction(player: EnginePlayer, action: Record<string, unknown>) {
     if (action.type === 'lie' && this.phase === 'writing') {
       const text = String(action.text || '').trim().slice(0, 60);
       if (!text) return;
       if (normalize(text) === normalize(this.q.answer)) {
-        return this.room.toast(player, "Too close to the truth. Lie harder.");
+        return this.room.toast(player, 'Too close to the truth. Lie harder.');
       }
       this.lies.set(player.id, text);
       if (this.allIn(this.lies)) this.startVoting();
@@ -134,13 +156,13 @@ export class LiarsClub {
     const expected = this.room.activePlayers().length;
     if (this.phase === 'writing') return { ...base, submitted: this.lies.size, expected };
     if (this.phase === 'voting')
-      return { ...base, options: this.options.map((o) => ({ text: o.text })), voted: this.votes.size, expected };
+      return { ...base, options: this.options!.map((o) => ({ text: o.text })), voted: this.votes.size, expected };
     if (this.phase === 'reveal') {
-      const nameOf = (id) => this.room.players.get(id)?.name ?? '?';
+      const nameOf = (id: string) => this.room.players.get(id)?.name ?? '?';
       return {
         ...base,
         answer: this.q.answer,
-        results: this.options.map((o, i) => ({
+        results: this.options!.map((o, i) => ({
           text: o.text,
           isTruth: !!o.isTruth,
           authors: o.authorIds.map(nameOf),
@@ -154,14 +176,37 @@ export class LiarsClub {
     return base;
   }
 
-  privateData(player) {
+  privateData(player: EnginePlayer) {
     if (this.phase === 'writing')
       return { submitted: this.lies.has(player.id), myLie: this.lies.get(player.id) ?? null };
     if (this.phase === 'voting')
       return {
         votedIndex: this.votes.has(player.id) ? this.votes.get(player.id) : null,
-        mine: this.options.map((o) => o.authorIds.includes(player.id)),
+        mine: this.options!.map((o) => o.authorIds.includes(player.id)),
       };
     return {};
+  }
+
+  snapshot() {
+    return {
+      questions: this.questions,
+      qIndex: this.qIndex,
+      phase: this.phase,
+      lies: mapToArray(this.lies),
+      votes: mapToArray(this.votes),
+      options: this.options,
+      deltas: mapToArray(this.deltas),
+    };
+  }
+
+  restore(data: unknown) {
+    const d = data as ReturnType<LiarsClub['snapshot']>;
+    this.questions = d.questions;
+    this.qIndex = d.qIndex;
+    this.phase = d.phase;
+    this.lies = arrayToMap(d.lies);
+    this.votes = arrayToMap(d.votes);
+    this.options = d.options;
+    this.deltas = arrayToMap(d.deltas);
   }
 }

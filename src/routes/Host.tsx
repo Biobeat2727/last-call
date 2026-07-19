@@ -1,7 +1,9 @@
-import { useEffect, useState } from 'react';
-import { socket } from '../lib/socket';
+import { useEffect, useRef, useState } from 'react';
+import { Room, createRoomRow, findRoomByCode, fetchPlayers, hasActiveHost } from '../lib/gameEngine/room';
 import { useRoom } from '../lib/useRoom';
+import { useWakeLock } from '../lib/useWakeLock';
 import { NeonSign } from '../components/NeonSign';
+import { ConnectionBanner } from '../components/ConnectionBanner';
 import { GAME_META, type GameId } from '../lib/types';
 
 const STORE_KEY = 'lastcall:host';
@@ -19,52 +21,78 @@ const PHASE_HINTS: Record<string, string> = {
 };
 
 export default function Host() {
-  const { pub } = useRoom();
-  const [joined, setJoined] = useState(false);
+  const roomRef = useRef<Room | null>(null);
+  const [roomId, setRoomId] = useState<string | null>(null);
+  const [claiming, setClaiming] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const pub = useRoom(roomId);
 
-  const act = (type: string, payload?: Record<string, unknown>) =>
-    socket.emit('host:action', { type, payload });
+  useWakeLock(!!roomId);
 
-  const create = () => {
-    socket.emit('host:create', (res: any) => {
-      if (res?.ok) {
-        sessionStorage.setItem(STORE_KEY, res.code);
-        setJoined(true);
-      }
-    });
+  const claim = async (room: Room, resume?: { row: Awaited<ReturnType<typeof findRoomByCode>>; players: Awaited<ReturnType<typeof fetchPlayers>> }) => {
+    roomRef.current = room;
+    if (resume?.row) room.resumeFromRow(resume.row, resume.players);
+    await room.start();
+    sessionStorage.setItem(STORE_KEY, room.code);
+    setRoomId(room.id);
+  };
+
+  const create = async () => {
+    setError(null);
+    setClaiming(true);
+    try {
+      const row = await createRoomRow();
+      await claim(new Room(row.id, row.code));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not open the bar.');
+    } finally {
+      setClaiming(false);
+    }
   };
 
   useEffect(() => {
-    const rejoin = () => {
-      const stored = sessionStorage.getItem(STORE_KEY);
-      if (!stored) return;
-      socket.emit('host:join', { code: stored }, (res: any) => {
-        if (res?.ok) setJoined(true);
-        else {
+    const stored = sessionStorage.getItem(STORE_KEY);
+    if (!stored) return;
+    (async () => {
+      setClaiming(true);
+      try {
+        const row = await findRoomByCode(stored);
+        if (!row) {
           sessionStorage.removeItem(STORE_KEY);
-          setError(null);
+          return;
         }
-      });
-    };
-    if (socket.connected) rejoin();
-    socket.on('connect', rejoin);
+        if (await hasActiveHost(row.id)) {
+          if (!confirm('Another host session for this room looks active. Take over?')) return;
+        }
+        const players = await fetchPlayers(row.id);
+        await claim(new Room(row.id, row.code), { row, players });
+      } catch (err) {
+        setError(err instanceof Error ? err.message : 'Could not reopen the room.');
+      } finally {
+        setClaiming(false);
+      }
+    })();
+
     return () => {
-      socket.off('connect', rejoin);
+      roomRef.current?.leave();
     };
   }, []);
 
-  if (!joined || !pub) {
+  const act = (type: string, payload?: Record<string, unknown>) => roomRef.current?.hostAction(type, payload ?? {});
+
+  if (!roomId || !pub) {
     return (
       <div className="min-h-full flex flex-col items-center justify-center gap-8 p-6">
+        <ConnectionBanner />
         <NeonSign color="#3DE8E0" className="text-4xl">
           HOST DESK
         </NeonSign>
         <button
           onClick={create}
-          className="font-display font-bold text-2xl px-10 py-4 rounded-xl bg-cyanx text-ink active:scale-95"
+          disabled={claiming}
+          className="font-display font-bold text-2xl px-10 py-4 rounded-xl bg-cyanx text-ink active:scale-95 disabled:opacity-40"
         >
-          Open the bar
+          {claiming ? 'Opening…' : 'Open the bar'}
         </button>
         {error && <p className="text-meat font-cond">{error}</p>}
       </div>
@@ -75,6 +103,7 @@ export default function Host() {
 
   return (
     <div className="min-h-full max-w-5xl mx-auto p-4 flex flex-col gap-4">
+      <ConnectionBanner />
       {/* Top bar */}
       <header className="flex items-center gap-4 rounded-xl border border-line bg-panel px-4 py-3">
         <span className="font-cond uppercase tracking-widest text-dim">Room</span>
