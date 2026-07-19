@@ -1,0 +1,18 @@
+[
+  { "statement": "A shot of espresso has more caffeine than a can of Red Bull.", "answer": false },
+  { "statement": "Bananas are berries, but strawberries are not.", "answer": true },
+  { "statement": "The Eiffel Tower was originally intended for Barcelona.", "answer": true },
+  { "statement": "Goldfish have a three-second memory.", "answer": false },
+  { "statement": "There are more fake flamingos in the world than real ones.", "answer": true },
+  { "statement": "Bulls are enraged by the color red.", "answer": false },
+  { "statement": "Honey never spoils.", "answer": true },
+  { "statement": "The Great Wall of China is visible from space with the naked eye.", "answer": false },
+  { "statement": "Octopuses have three hearts.", "answer": true },
+  { "statement": "Tequila is made from cactus.", "answer": false },
+  { "statement": "Scotland's national drink is whisky by law.", "answer": false },
+  { "statement": "A day on Venus is longer than a year on Venus.", "answer": true },
+  { "statement": "Vikings wore horned helmets in battle.", "answer": false },
+  { "statement": "Champagne was invented by a monk.", "answer": false },
+  { "statement": "Wombat poop is cube-shaped.", "answer": true },
+  { "statement": "You can hear the ocean in a seashell.", "answer": false }
+]

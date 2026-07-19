@@ -1,0 +1,42 @@
+[
+  {
+    "question": "Which of these countries does NOT border Germany?",
+    "choices": ["Luxembourg", "Czech Republic", "Slovakia", "Denmark"],
+    "correct": 2
+  },
+  {
+    "question": "What is the only metal that is liquid at room temperature?",
+    "choices": ["Gallium", "Mercury", "Sodium", "Lead"],
+    "correct": 1
+  },
+  {
+    "question": "Which planet has the most moons?",
+    "choices": ["Jupiter", "Neptune", "Saturn", "Uranus"],
+    "correct": 2
+  },
+  {
+    "question": "The Hundred Years' War actually lasted how long?",
+    "choices": ["99 years", "100 years", "116 years", "127 years"],
+    "correct": 2
+  },
+  {
+    "question": "Which of these beers is NOT brewed in Ireland?",
+    "choices": ["Guinness", "Murphy's", "Smithwick's", "Boddingtons"],
+    "correct": 3
+  },
+  {
+    "question": "What percentage of a jellyfish is water?",
+    "choices": ["About 75%", "About 85%", "About 95%", "About 99%"],
+    "correct": 2
+  },
+  {
+    "question": "Which composer wrote 'The Four Seasons'?",
+    "choices": ["Bach", "Vivaldi", "Handel", "Haydn"],
+    "correct": 1
+  },
+  {
+    "question": "The Great Wall of China is closest in length to…?",
+    "choices": ["5,000 miles", "9,000 miles", "13,000 miles", "18,000 miles"],
+    "correct": 2
+  }
+]

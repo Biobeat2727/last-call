@@ -1,0 +1,172 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --ink: #0b0910;
+  --chalk: #f4edde;
+  --pink: #ff3d8a;
+  --amber: #ffb021;
+  --cyan: #3de8e0;
+  --brass: #d9a441;
+  --volt: #ff2bd1;
+  --ice: #39d6ff;
+  --hazard: #ffc53d;
+  --meat: #e23b2e;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+}
+
+body {
+  @apply bg-ink text-chalk font-body antialiased;
+  background-image: radial-gradient(ellipse 120% 80% at 50% -20%, #1d1430 0%, #0b0910 60%);
+  overscroll-behavior: none;
+}
+
+button {
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* ---------- Signature: neon signage ---------- */
+
+.neon {
+  color: var(--glow, var(--pink));
+  text-shadow:
+    0 0 4px var(--glow, var(--pink)),
+    0 0 11px var(--glow, var(--pink)),
+    0 0 40px var(--glow, var(--pink)),
+    0 0 90px color-mix(in srgb, var(--glow, var(--pink)) 60%, transparent);
+}
+
+/* irregular flicker as the tube warms up, then a steady low buzz */
+.sign-on {
+  animation: sign-on 2.2s ease-out 1 both, buzz 4.6s linear 2.4s infinite;
+}
+
+@keyframes sign-on {
+  0% { opacity: 0; }
+  4% { opacity: 0.9; }
+  8% { opacity: 0.1; }
+  12% { opacity: 0.85; }
+  16% { opacity: 0.2; }
+  22% { opacity: 1; }
+  28% { opacity: 0.35; }
+  34% { opacity: 1; }
+  100% { opacity: 1; }
+}
+
+@keyframes buzz {
+  0%, 100% { opacity: 1; }
+  91% { opacity: 1; }
+  92% { opacity: 0.82; }
+  93% { opacity: 1; }
+  96% { opacity: 0.9; }
+  97% { opacity: 1; }
+}
+
+/* ---------- Marquee letters (room code) ---------- */
+
+.marquee-letter {
+  @apply font-display font-black bg-panel border-2 rounded-xl inline-flex items-center justify-center;
+  border-color: var(--glow, var(--amber));
+  color: var(--chalk);
+  box-shadow:
+    inset 0 0 18px color-mix(in srgb, var(--glow, var(--amber)) 35%, transparent),
+    0 0 18px color-mix(in srgb, var(--glow, var(--amber)) 45%, transparent);
+}
+
+/* ---------- Chopping Block: caution stripes ---------- */
+
+.caution-stripes {
+  background-image: repeating-linear-gradient(
+    -45deg,
+    var(--hazard) 0 18px,
+    #16130a 18px 36px
+  );
+}
+
+@keyframes stripe-scroll {
+  from { background-position: 0 0; }
+  to { background-position: 51px 0; }
+}
+
+.caution-animated {
+  animation: stripe-scroll 1.2s linear infinite;
+}
+
+/* ---------- Final Stand: scanlines + glitch ---------- */
+
+.scanlines::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: repeating-linear-gradient(
+    to bottom,
+    transparent 0 3px,
+    rgba(0, 0, 0, 0.22) 3px 4px
+  );
+  mix-blend-mode: multiply;
+}
+
+@keyframes glitch-shift {
+  0%, 100% { text-shadow: 2px 0 var(--volt), -2px 0 var(--ice); transform: translate(0); }
+  20% { text-shadow: -3px 0 var(--volt), 3px 0 var(--ice); }
+  40% { text-shadow: 2px 2px var(--volt), -2px -2px var(--ice); transform: translate(1px, -1px); }
+  60% { text-shadow: -2px 1px var(--volt), 2px -1px var(--ice); transform: translate(-1px, 0); }
+  80% { text-shadow: 3px 0 var(--volt), -3px 0 var(--ice); }
+}
+
+.glitch {
+  animation: glitch-shift 1.8s steps(2, jump-none) infinite;
+}
+
+/* ---------- Sabotage scramble (player phone) ---------- */
+
+.scrambled {
+  transform: rotate(180deg);
+  filter: hue-rotate(140deg) saturate(1.6);
+}
+
+@keyframes drift {
+  0%, 100% { transform: translate(0, 0) rotate(0deg); }
+  25% { transform: translate(14px, -10px) rotate(-4deg); }
+  50% { transform: translate(-16px, 8px) rotate(3deg); }
+  75% { transform: translate(10px, 12px) rotate(-2deg); }
+}
+
+.scrambled button {
+  animation: drift 1.3s ease-in-out infinite;
+}
+
+.scrambled button:nth-child(2n) {
+  animation-duration: 0.9s;
+  animation-direction: reverse;
+}
+
+/* ---------- Misc ---------- */
+
+@keyframes pour {
+  from { transform: scaleY(0); }
+  to { transform: scaleY(1); }
+}
+
+.tap-meter-fill {
+  transform-origin: bottom;
+  transition: height 0.25s ease-out;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
